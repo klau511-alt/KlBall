@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="HaxBall Pro">
+
+    <title>HaxBall Pro - Versión Final</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #1a1a1a;
+            font-family: 'Arial', sans-serif;
+            touch-action: none;
+            /* 3. Aseguramos que el alto siempre sea el de la pantalla real */
+            height: 100dvh; 
+            width: 100vw;
+        }
+        #portrait-warning {
+            display: none;
+            position: absolute;
+            top: 0; left: 0; width: 100vw; height: 100vh;
+            background-color: #1a1a1a;
+            color: white;
+            z-index: 9999;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 20px;
+        }
+        #game-ui {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            width: 100vw; 
+            height: 100dvh;
+            position: relative;
+        }
+        .scoreboard {
+            color: white; font-size: 20px; margin-bottom: 5px; font-weight: bold;
+        }
+        canvas {
+            background-color: #808080;
+            border: 4px solid #444;
+            max-width: 95vw; max-height: 60vh;
+            width: auto; height: auto;
+            aspect-ratio: 2 / 1; display: block;
+        }
+        @media screen and (orientation: portrait) {
+            #game-ui { display: none; }
+            #portrait-warning { display: flex; }
+        }
+        @media screen and (orientation: landscape) {
+            #game-ui { display: flex; }
+            #portrait-warning { display: none; }
+        }
+
+        /* 4. Ajuste de botones usando 'env' para respetar el área del iPhone */
+        #joystick-zone {
+            position: absolute; 
+            bottom: calc(15px + env(safe-area-inset-bottom)); 
+            left: calc(25px + env(safe-area-inset-left));
+            width: 110px; height: 110px;
+            background: rgba(255, 255, 255, 0.1);
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+        }
+        #joystick-knob {
+            position: absolute; width: 45px; height: 45px;
+            background: rgba(255, 255, 255, 0.6);
+            border-radius: 50%; left: 32.5px; top: 32.5px;
+            pointer-events: none;
+        }
+        #shoot-btn {
+            position: absolute; 
+            bottom: calc(25px + env(safe-area-inset-bottom)); 
+            right: calc(40px + env(safe-area-inset-right));
+            width: 85px; height: 85px;
+            background: #ff4136; border: 4px solid white;
+            border-radius: 50%; display: flex;
+            align-items: center; justify-content: center;
+            color: white; font-weight: bold; font-size: 14px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+            user-select: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="portrait-warning">
+        <p>🔄 Por favor, gira tu teléfono para jugar</p>
+    </div>
+
+    <div id="game-ui">
+        <div class="scoreboard">
+            AZUL <span id="blueScore">0</span> - <span id="redScore">0</span> ROJO
+        </div>
+        <canvas id="gameCanvas" width="800" height="400"></canvas>
+        <div id="joystick-zone"><div id="joystick-knob"></div></div>
+        <div id="shoot-btn">PATEAR</div>
+    </div>
+
+    <script>
+        // ... (Tu código de JavaScript tal cual lo tenías funciona perfecto)
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const blueScoreEl = document.getElementById('blueScore');
+        const redScoreEl = document.getElementById('redScore');
+
+        let score = { blue: 0, red: 0 };
+        const winningScore = 5;
+        let turnToKick = "none";
+
+        const ball = { x: 400, y: 200, r: 10, dx: 0, dy: 0, f: 0.985 };
+        const blue = { x: 150, y: 200, r: 20, color: '#007bff', speed: 4.5 };
+        const red = { x: 650, y: 200, r: 20, color: '#ff4136', speed: 3.2 };
+
+        let moveX = 0, moveY = 0;
+        let joystickTouchId = null;
+
+        const jZone = document.getElementById('joystick-zone');
+        const knob = document.getElementById('joystick-knob');
+        const shootBtn = document.getElementById('shoot-btn');
+
+        jZone.addEventListener('touchstart', e => {
+            if (joystickTouchId === null) joystickTouchId = e.changedTouches[0].identifier;
+        }, {passive: false});
+
+        window.addEventListener('touchmove', e => {
+            for (let i = 0; i < e.touches.length; i++) {
+                if (e.touches[i].identifier === joystickTouchId) {
+                    const t = e.touches[i];
+                    const r = jZone.getBoundingClientRect();
+                    const cx = r.left + r.width/2, cy = r.top + r.height/2;
+                    const dist = Math.min(50, Math.sqrt((t.clientX-cx)**2 + (t.clientY-cy)**2));
+                    const ang = Math.atan2(t.clientY-cy, t.clientX-cx);
+                    moveX = Math.cos(ang) * (dist/50);
+                    moveY = Math.sin(ang) * (dist/50);
+                    knob.style.transform = `translate(${Math.cos(ang)*dist}px, ${Math.sin(ang)*dist}px)`;
+                }
+            }
+        }, {passive: false});
+
+        window.addEventListener('touchend', e => {
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                if (e.changedTouches[i].identifier === joystickTouchId) {
+                    joystickTouchId = null; moveX = 0; moveY = 0;
+                    knob.style.transform = `translate(0,0)`;
+                }
+            }
+        });
+
+        shootBtn.addEventListener('touchstart', (e) => {
+            e.preventDefault(); 
+            if (turnToKick !== "red") kick(blue);
+        });
+
+        function kick(p) {
+            const d = Math.sqrt((ball.x-p.x)**2 + (ball.y-p.y)**2);
+            if(d < p.r + ball.r + 12) {
+                const ang = Math.atan2(ball.y-p.y, ball.x-p.x);
+                ball.dx = Math.cos(ang) * 12;
+                ball.dy = Math.sin(ang) * 12;
+                if(turnToKick !== "none") turnToKick = "none";
+            }
+        }
+
+        function update() {
+            blue.x += moveX * blue.speed;
+            blue.y += moveY * blue.speed;
+            if(turnToKick === "red" && blue.x > 380) blue.x = 380;
+
+            let targetX, targetY;
+            if (turnToKick === "blue") { targetX = 650; targetY = 200; }
+            else if (turnToKick === "red") { targetX = ball.x; targetY = ball.y; }
+            else {
+                targetX = ball.x + 35; 
+                targetY = ball.y + (Math.sin(Date.now()/500) * 10);
+                if (ball.x < 120) { 
+                    if (ball.y < 140) { targetX = ball.x + 20; targetY = ball.y - 40; }
+                    else if (ball.y > 260) { targetX = ball.x + 20; targetY = ball.y + 40; }
+                }
+            }
+            const angRed = Math.atan2(targetY - red.y, targetX - red.x);
+            red.x += Math.cos(angRed) * red.speed;
+            red.y += Math.sin(angRed) * red.speed;
+            if(turnToKick === "blue" && red.x < 420) red.x = 420;
+
+            if(Math.sqrt((red.x-ball.x)**2 + (red.y-ball.y)**2) < red.r + ball.r + 5 && turnToKick !== "blue") {
+                if(Math.random() > 0.1) kick(red); 
+            }
+
+            [blue, red].forEach(p => {
+                p.x = Math.max(p.r, Math.min(canvas.width - p.r, p.x));
+                p.y = Math.max(p.r, Math.min(canvas.height - p.r, p.y));
+            });
+
+            ball.x += ball.dx; ball.y += ball.dy;
+            ball.dx *= ball.f; ball.dy *= ball.f;
+
+            const gTop = 140, gBot = 260;
+            
+            if (ball.y < ball.r) { ball.y = ball.r; ball.dy *= -0.8; }
+            if (ball.y > canvas.height - ball.r) { ball.y = canvas.height - ball.r; ball.dy *= -0.8; }
+
+            if (ball.x < ball.r) {
+                if (ball.y > gTop && ball.y < gBot) { score.red++; reset("blue"); } 
+                else { ball.x = ball.r; ball.dx *= -0.8; }
+            }
+            if (ball.x > canvas.width - ball.r) {
+                if (ball.y > gTop && ball.y < gBot) { score.blue++; reset("red"); } 
+                else { ball.x = canvas.width - ball.r; ball.dx *= -0.8; }
+            }
+
+            [blue, red].forEach(p => {
+                if ((turnToKick === "blue" && p === red) || (turnToKick === "red" && p === blue)) return;
+                const dx = ball.x - p.x, dy = ball.y - p.y;
+                const dist = Math.sqrt(dx*dx + dy*dy);
+                if(dist < p.r + ball.r) {
+                    const ang = Math.atan2(dy, dx);
+                    const force = 6;
+                    ball.dx = Math.cos(ang) * force;
+                    ball.dy = Math.sin(ang) * force;
+                    if(turnToKick !== "none") turnToKick = "none";
+                }
+            });
+
+            if(score.blue >= winningScore || score.red >= winningScore) {
+                alert(score.blue >= winningScore ? "¡VICTORIA!" : "DERROTA");
+                score = {blue:0, red:0}; reset("none");
+            }
+            blueScoreEl.innerText = score.blue;
+            redScoreEl.innerText = score.red;
+        }
+
+        function reset(nextKick) {
+            ball.x = 400; ball.y = 200; ball.dx = 0; ball.dy = 0;
+            blue.x = 150; blue.y = 200; red.x = 650; red.y = 200;
+            turnToKick = nextKick;
+        }
+
+        function draw() {
+            ctx.clearRect(0,0,800,400);
+            ctx.strokeStyle = "rgba(255,255,255,0.4)"; ctx.lineWidth = 2;
+            ctx.strokeRect(0,0,800,400);
+            ctx.beginPath(); ctx.moveTo(400,0); ctx.lineTo(400,400); ctx.stroke();
+            ctx.beginPath(); ctx.arc(400,200,50,0,Math.PI*2); ctx.stroke();
+            ctx.fillStyle = "#333";
+            ctx.fillRect(0, 140, 8, 120); ctx.fillRect(792, 140, 8, 120);
+            ctx.fillStyle = "white";
+            ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI*2); ctx.fill();
+            [blue, red].forEach(p => {
+                ctx.fillStyle = p.color;
+                ctx.globalAlpha = (turnToKick !== "none" && ((turnToKick === "blue" && p === red) || (turnToKick === "red" && p === blue))) ? 0.3 : 1.0;
+                ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.fill();
+                ctx.strokeStyle = "white"; ctx.lineWidth = 2; ctx.stroke();
+            });
+            ctx.globalAlpha = 1.0;
+        }
+
+        function loop() { update(); draw(); requestAnimationFrame(loop); }
+        loop();
+    </script>
+</body>
+</html>
